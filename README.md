@@ -73,6 +73,15 @@ flutter build web --release
 - Automated widget test: Passed.
 - Web release build: Successful.
 
+
+## Application Screenshots
+
+![WalletWave Screenshot ](assets/screenshots/screenshot.png)
+
+![WalletWave Screenshot 1](assets/screenshots/screenshot1.png)
+
+![WalletWave Screenshot 2](assets/screenshots/screenshot2.png)
+
 ## Developer
 
 George Addai
