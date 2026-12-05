@@ -18,13 +18,13 @@ class _WalletWaveAppState extends State<WalletWaveApp> {
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF102D46)),
-      scaffoldBackgroundColor: const Color(0xFFF5F7FA),
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF087F65)),
+      scaffoldBackgroundColor: const Color(0xFFF0F5F4),
     ),
     darkTheme: ThemeData(
       useMaterial3: true,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF245C73),
+        seedColor: const Color(0xFF43BFA4),
         brightness: Brightness.dark,
       ),
     ),

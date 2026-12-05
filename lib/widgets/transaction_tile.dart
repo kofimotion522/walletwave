@@ -6,8 +6,14 @@ import '../models/transaction.dart';
 class TransactionTile extends StatelessWidget {
   final Transaction transaction;
   final VoidCallback? onTap;
+  final VoidCallback? onDelete;
 
-  const TransactionTile({super.key, required this.transaction, this.onTap});
+  const TransactionTile({
+    super.key,
+    required this.transaction,
+    this.onTap,
+    this.onDelete,
+  });
 
   IconData getCategoryIcon(String category) {
     switch (category.toLowerCase()) {
@@ -34,7 +40,7 @@ class TransactionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final currency = NumberFormat.currency(
       locale: 'en_IN',
-      symbol: '₹',
+      symbol: '\u20B9',
       decimalDigits: 2,
     );
 
@@ -60,14 +66,34 @@ class TransactionTile extends StatelessWidget {
           '${transaction.category} • '
           '${DateFormat('dd MMM yyyy').format(transaction.date)}',
         ),
-        trailing: Text(
-          '${transaction.isExpense ? '-' : '+'}'
-          '${currency.format(transaction.amount.abs())}',
-          style: TextStyle(
-            color: color,
-            fontWeight: FontWeight.bold,
-            fontSize: 14,
-          ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${transaction.isExpense ? '-' : '+'}'
+              '${currency.format(transaction.amount.abs())}',
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+              ),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'Transaction actions',
+              enabled: onTap != null,
+              onSelected: (v) {
+                if (v == 'edit') {
+                  onTap?.call();
+                } else {
+                  onDelete?.call();
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('Edit')),
+                PopupMenuItem(value: 'delete', child: Text('Delete')),
+              ],
+            ),
+          ],
         ),
       ),
     );

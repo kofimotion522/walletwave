@@ -87,3 +87,33 @@ flutter build web --release
 George Addai
 
 Information Technology Student and Flutter Developer.
+
+## Week 2 – Transaction Management
+
+During Week 2 of my SkillMe Flutter App Development Internship, I upgraded WalletWave with improved transaction management and a redesigned financial dashboard.
+
+### Features
+- Add, edit and delete income and expense transactions.
+- Automatic balance calculations.
+- Transaction form validation.
+- Category selection and date picker.
+- Swipe-to-delete with Undo functionality.
+- Live transaction search and filtering.
+- Cash flow visualization.
+- Responsive dashboard with light and dark modes.
+- Local transaction storage.
+
+### Technologies
+- Flutter
+- Dart
+- SharedPreferences
+- Git and GitHub
+
+### Testing
+- Flutter static analysis: Passed.
+- Flutter widget tests: Passed.
+
+### Demonstration
+A screen recording demonstrating the Week 2 features is included in the project.
+
+Developed as part of my SkillMe App Development Internship.

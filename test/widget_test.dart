@@ -14,8 +14,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('WalletWave'), findsOneWidget);
-    expect(find.text('Financial Overview'), findsOneWidget);
-    expect(find.text('Total Balance'), findsOneWidget);
+    expect(find.text('Financial dashboard'), findsOneWidget);
+    expect(find.text('Total balance'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

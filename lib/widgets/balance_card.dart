@@ -17,7 +17,7 @@ class BalanceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final currency = NumberFormat.currency(
       locale: 'en_IN',
-      symbol: '₹',
+      symbol: '\u20B9',
       decimalDigits: 2,
     );
 

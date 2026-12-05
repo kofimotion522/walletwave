@@ -1,14 +1,16 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/sample_transactions.dart';
 import '../models/transaction.dart';
-import '../widgets/balance_card.dart';
+
+import 'package:intl/intl.dart';
+
 import '../widgets/transaction_tile.dart';
 import '../widgets/category_chips.dart';
+import 'add_transaction_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   final VoidCallback? onToggleTheme;
@@ -60,8 +62,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  Future<void> commit(List<Transaction> next) async {
-    if (saving) return;
+  Future<bool> commit(List<Transaction> next) async {
+    if (saving) return false;
     setState(() => saving = true);
     try {
       await storage.setString(
@@ -80,11 +82,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
               .toList(),
         ),
       );
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         transactions = next;
         if (!next.any((t) => t.category == category)) category = null;
       });
+      return true;
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -93,15 +96,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         );
       }
+      return false;
     } finally {
       if (mounted) setState(() => saving = false);
     }
   }
 
-  Future<void> edit([Transaction? old]) async {
-    final result = await showDialog<Transaction>(
-      context: context,
-      builder: (_) => _TransactionEditor(old: old),
+  Future<void> edit([Transaction? old, bool? initialExpense]) async {
+    if (saving) return;
+    final result = await Navigator.push<Transaction>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            AddTransactionScreen(old: old, initialExpense: initialExpense),
+      ),
     );
     if (!mounted || result == null) return;
     final next = List<Transaction>.of(transactions);
@@ -115,58 +123,102 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await commit(next);
   }
 
-  Future<void> details(Transaction t) async {
-    final action = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(t.title),
-        content: Text(
-          '${t.category}\n${DateFormat('dd MMM yyyy').format(t.date)}\n${t.isExpense ? 'Expense' : 'Income'}: ${NumberFormat.currency(locale: 'en_IN', symbol: '₹').format(t.amount)}',
+  Future<void> removeTransaction(Transaction t) async {
+    if (saving) return;
+    final index = transactions.indexOf(t);
+    if (index < 0) return;
+    final next = List<Transaction>.of(transactions)..removeAt(index);
+    if (!await commit(next) || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${t.title} deleted'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              if (saving || transactions.contains(t)) return;
+              final restored = List<Transaction>.of(transactions);
+              restored.insert(index.clamp(0, restored.length).toInt(), t);
+              await commit(restored);
+            },
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'delete'),
-            child: const Text('Delete'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, 'edit'),
-            child: const Text('Edit'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted) return;
-    if (action == 'edit') {
-      await edit(t);
-      return;
-    }
-    if (action == 'delete') {
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Delete transaction?'),
-          content: Text(t.title),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
+      );
+  }
+
+  String money(double n) => NumberFormat.currency(
+    locale: 'en_IN',
+    symbol: '\u20B9',
+    decimalDigits: 2,
+  ).format(n);
+
+  Widget panel(Widget child) => Card(
+    elevation: 0,
+    margin: EdgeInsets.zero,
+    child: Padding(padding: const EdgeInsets.all(20), child: child),
+  );
+
+  Widget metric(
+    String label,
+    double value,
+    IconData icon,
+    Color color, {
+    bool primary = false,
+  }) => Container(
+    padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(
+      color: primary
+          ? const Color(0xFF123C48)
+          : Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(22),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, color: primary ? Colors.white : color),
+        const SizedBox(height: 18),
+        Text(label, style: TextStyle(color: primary ? Colors.white70 : null)),
+        const SizedBox(height: 6),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            money(value),
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.bold,
+              color: primary ? Colors.white : null,
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete'),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget bar(String label, double value, double max, Color color) => Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: Column(
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(label)),
+            Text(
+              money(value),
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ],
         ),
-      );
-      if (mounted && yes == true) {
-        await commit(List.of(transactions)..remove(t));
-      }
-    }
-  }
+        const SizedBox(height: 8),
+        LinearProgressIndicator(
+          value: max == 0 ? 0 : (value / max).clamp(0.0, 1.0).toDouble(),
+          color: color,
+          minHeight: 10,
+          borderRadius: BorderRadius.circular(8),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -187,6 +239,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
             )
             .toList()
           ..sort((a, b) => b.date.compareTo(a.date));
+    final spending = <String, double>{};
+    for (final t in transactions.where((t) => t.isExpense)) {
+      spending.update(
+        t.category,
+        (v) => v + t.amount.abs(),
+        ifAbsent: () => t.amount.abs(),
+      );
+    }
+    final ranked = spending.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final scheme = Theme.of(context).colorScheme;
+    final green = Theme.of(context).brightness == Brightness.dark
+        ? Colors.tealAccent
+        : const Color(0xFF087F65);
+    final red = scheme.error;
+    final disabled = loading || saving;
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -195,19 +263,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
               borderRadius: BorderRadius.circular(10),
               child: Image.asset(
                 'assets/images/walletwave_icon.png',
-                width: 38,
-                height: 38,
-                fit: BoxFit.cover,
+                width: 36,
+                height: 36,
               ),
             ),
             const SizedBox(width: 10),
             const Text(
               'WalletWave',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.5,
-              ),
+              style: TextStyle(fontWeight: FontWeight.bold),
             ),
           ],
         ),
@@ -221,206 +284,250 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   : Icons.dark_mode,
             ),
           ),
+          const SizedBox(width: 12),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: loading || saving ? null : () => edit(),
+        onPressed: disabled ? null : () => edit(),
         icon: const Icon(Icons.add),
         label: const Text('Add transaction'),
       ),
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 800),
-            child: loading
-                ? const CircularProgressIndicator()
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
-                    itemCount: visible.isEmpty ? 2 : visible.length + 1,
-                    itemBuilder: (context, index) {
-                      if (index == 0) {
-                        return Column(
+        child: loading
+            ? const Center(child: CircularProgressIndicator())
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 900;
+                  final cards = [
+                    metric(
+                      'Total balance',
+                      income - expenses,
+                      Icons.account_balance_wallet_outlined,
+                      green,
+                      primary: true,
+                    ),
+                    metric('Total income', income, Icons.south_west, green),
+                    metric('Total expenses', expenses, Icons.north_east, red),
+                  ];
+                  final insights = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      panel(
+                        Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Financial Overview',
+                              'Cash flow',
                               style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const Text(
-                              'Keep track of your income and expenses.',
-                            ),
-                            const SizedBox(height: 20),
-                            BalanceCard(
-                              balance: income - expenses,
-                              income: income,
-                              expenses: expenses,
-                            ),
-                            const SizedBox(height: 20),
-                            TextField(
-                              onChanged: (v) => setState(() => query = v),
-                              decoration: const InputDecoration(
-                                prefixIcon: Icon(Icons.search),
-                                hintText: 'Search transactions',
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            const Text(
-                              'Categories',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            CategoryChips(
-                              transactions: transactions,
-                              selected: category,
-                              onSelected: (v) => setState(() => category = v),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Recent Transactions (${visible.length})',
-                              style: const TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            const SizedBox(height: 12),
+                            const Text('All recorded transactions'),
+                            bar(
+                              'Income',
+                              income,
+                              income > expenses ? income : expenses,
+                              green,
+                            ),
+                            bar(
+                              'Expenses',
+                              expenses,
+                              income > expenses ? income : expenses,
+                              red,
+                            ),
                           ],
-                        );
-                      }
-                      if (visible.isEmpty) {
-                        return const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Center(child: Text('No transactions found.')),
-                        );
-                      }
-                      final t = visible[index - 1];
-                      return TransactionTile(
-                        transaction: t,
-                        onTap: saving ? null : () => details(t),
-                      );
-                    },
-                  ),
-          ),
-        ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      panel(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Spending breakdown',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const Text('Expenses by category'),
+                            if (ranked.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 16),
+                                child: Text('No expenses yet.'),
+                              ),
+                            for (final e in ranked)
+                              bar(e.key, e.value, expenses, scheme.primary),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                  final activity = panel(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Transactions (${visible.length})',
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text('Tap to edit or swipe left to delete.'),
+                        const SizedBox(height: 16),
+                        TextField(
+                          onChanged: (v) => setState(() => query = v),
+                          decoration: InputDecoration(
+                            prefixIcon: const Icon(Icons.search),
+                            hintText: 'Search transactions',
+                            filled: true,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        CategoryChips(
+                          transactions: transactions,
+                          selected: category,
+                          onSelected: (v) => setState(() => category = v),
+                        ),
+                        const SizedBox(height: 16),
+                        if (visible.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Center(
+                              child: Text('No transactions found.'),
+                            ),
+                          ),
+                        for (final t in visible)
+                          Dismissible(
+                            key: ObjectKey(t),
+                            direction: saving
+                                ? DismissDirection.none
+                                : DismissDirection.endToStart,
+                            background: Container(
+                              alignment: Alignment.centerRight,
+                              padding: const EdgeInsets.all(20),
+                              color: red,
+                              child: Icon(
+                                Icons.delete_outline,
+                                color: scheme.onError,
+                              ),
+                            ),
+                            confirmDismiss: (_) async {
+                              await removeTransaction(t);
+                              return false;
+                            },
+                            child: TransactionTile(
+                              transaction: t,
+                              onTap: saving ? null : () => edit(t),
+                              onDelete: saving
+                                  ? null
+                                  : () => removeTransaction(t),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                  return SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      wide ? 32 : 16,
+                      24,
+                      wide ? 32 : 16,
+                      100,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1280),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'YOUR MONEY • YOUR CONTROL',
+                              style: TextStyle(
+                                color: green,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 1.4,
+                                fontSize: 11,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Financial dashboard',
+                              style: TextStyle(
+                                fontSize: 30,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const Text(
+                              'Manage your money, one transaction at a time.',
+                            ),
+                            const SizedBox(height: 22),
+                            if (wide)
+                              Row(
+                                children: [
+                                  for (var i = 0; i < cards.length; i++) ...[
+                                    if (i > 0) const SizedBox(width: 14),
+                                    Expanded(child: cards[i]),
+                                  ],
+                                ],
+                              )
+                            else ...[
+                              for (final card in cards)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: card,
+                                ),
+                            ],
+                            const SizedBox(height: 18),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 10,
+                              children: [
+                                FilledButton.icon(
+                                  onPressed: disabled
+                                      ? null
+                                      : () => edit(null, false),
+                                  icon: const Icon(Icons.add_circle_outline),
+                                  label: const Text('Add income'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: disabled
+                                      ? null
+                                      : () => edit(null, true),
+                                  icon: const Icon(Icons.remove_circle_outline),
+                                  label: const Text('Add expense'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 24),
+                            if (wide)
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(flex: 3, child: activity),
+                                  const SizedBox(width: 20),
+                                  Expanded(flex: 2, child: insights),
+                                ],
+                              )
+                            else ...[
+                              activity,
+                              const SizedBox(height: 16),
+                              insights,
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
       ),
     );
   }
-}
-
-class _TransactionEditor extends StatefulWidget {
-  final Transaction? old;
-  const _TransactionEditor({this.old});
-  @override
-  State<_TransactionEditor> createState() => _TransactionEditorState();
-}
-
-class _TransactionEditorState extends State<_TransactionEditor> {
-  final form = GlobalKey<FormState>();
-  late final TextEditingController title, amount, category;
-  late bool expense;
-  late DateTime date;
-  @override
-  void initState() {
-    super.initState();
-    final t = widget.old;
-    title = TextEditingController(text: t?.title);
-    amount = TextEditingController(text: t?.amount.toString());
-    category = TextEditingController(text: t?.category);
-    expense = t?.isExpense ?? true;
-    date = t?.date ?? DateTime.now();
-  }
-
-  @override
-  void dispose() {
-    title.dispose();
-    amount.dispose();
-    category.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.old == null ? 'Add transaction' : 'Edit transaction'),
-    content: SingleChildScrollView(
-      child: Form(
-        key: form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: title,
-              decoration: const InputDecoration(labelText: 'Title'),
-              validator: (v) =>
-                  v == null || v.trim().isEmpty ? 'Enter a title' : null,
-            ),
-            TextFormField(
-              controller: amount,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: const InputDecoration(labelText: 'Amount (₹)'),
-              validator: (v) {
-                final n = double.tryParse(v ?? '');
-                return n == null || !n.isFinite || n <= 0 || n > 1000000000
-                    ? 'Enter a valid positive amount'
-                    : null;
-              },
-            ),
-            TextFormField(
-              controller: category,
-              decoration: const InputDecoration(labelText: 'Category'),
-              validator: (v) =>
-                  v == null || v.trim().isEmpty ? 'Enter a category' : null,
-            ),
-            SwitchListTile(
-              title: Text(expense ? 'Expense' : 'Income'),
-              value: expense,
-              onChanged: (v) => setState(() => expense = v),
-            ),
-            TextButton.icon(
-              icon: const Icon(Icons.calendar_today),
-              label: Text(DateFormat('dd MMM yyyy').format(date)),
-              onPressed: () async {
-                final d = await showDatePicker(
-                  context: context,
-                  initialDate: date,
-                  firstDate: DateTime(1900),
-                  lastDate: DateTime(2100),
-                );
-                if (mounted && d != null) setState(() => date = d);
-              },
-            ),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () {
-          if (form.currentState!.validate()) {
-            Navigator.pop(
-              context,
-              Transaction(
-                title: title.text.trim(),
-                amount: double.parse(amount.text),
-                category: category.text.trim(),
-                date: date,
-                isExpense: expense,
-              ),
-            );
-          }
-        },
-        child: const Text('Save'),
-      ),
-    ],
-  );
 }
