@@ -123,3 +123,20 @@ Developed as part of my SkillMe App Development Internship.
 Hive stores transaction records locally. Existing Week 2 saved records are migrated once from SharedPreferences. New installations start empty. Each transaction has a stable ID; the repository provides getAll, add, update, delete and clear. The dashboard filters by month and year, and includes loading, retry, empty and save-error states. Settings offers confirmed deletion of all records.
 
 Week 3 verification pending: run `flutter pub get`, `flutter analyze`, `flutter test`, and fully stop/restart the app using the same browser origin to verify persistence. Test add/edit/delete, Undo, month boundaries, empty months and clear-data confirmation. Earlier test results above apply only to earlier versions.
+
+## Week 4 — Budgets, insights and release
+
+TransactionProvider (ChangeNotifier) owns transaction state and uses the existing Hive repository. The selected month controls totals, category pie chart and CSV export. A recurring monthly spending limit is saved using SharedPreferencesAsync; spending above 80% displays a warning. Light/dark themes and INR formatting are retained.
+
+### Run and test
+
+- `flutter pub get`
+- `flutter analyze`
+- `flutter test`
+- `flutter run -d web-server --web-port=8080` (open normal Chrome at localhost:8080)
+- Set a budget of ₹2,000, add expenses totaling ₹1,700, check the red warning and category totals, restart and verify persistence. Check other months, edit/delete, dark mode and CSV export.
+- `flutter build apk --release` or `flutter build web --release`. Test the output and attach the APK or zipped web build to a GitHub release.
+
+### Screenshots and demo
+
+Add actual Week 4 screenshots of dashboard, insights and budget warning here after testing. Record a 60-second demonstration. No release binary is included in this source update.

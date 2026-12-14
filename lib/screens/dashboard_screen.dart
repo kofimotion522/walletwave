@@ -1,6 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
-import '../data/transaction_repository.dart';
+import 'package:provider/provider.dart';
+import '../providers/transaction_provider.dart';
+import 'insights_screen.dart';
 import '../models/transaction.dart';
 
 import 'package:intl/intl.dart';
@@ -17,46 +19,20 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  List<Transaction> transactions = [];
   String? category;
   String query = '';
-  bool loading = true;
-  bool saving = false;
-  bool loadFailed = false;
-  DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
-  final repository = TransactionRepository();
-
-  @override
-  void initState() { super.initState(); load(); }
-
-  Future<void> load() async {
-    setState(() { loading = true; loadFailed = false; });
-    try {
-      final items = await repository.getAll();
-      if (mounted) setState(() => transactions = items);
-    } catch (_) {
-      if (mounted) setState(() => loadFailed = true);
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
-  }
-
+  TransactionProvider get state => context.read<TransactionProvider>();
+  bool get saving => state.saving;
+  bool get loading => state.loading;
+  bool get loadFailed => state.loadFailed;
+  DateTime get month => state.month;
+  Future<void> load() => state.load();
   Future<bool> commit(Future<void> Function() action) async {
-    if (saving || loading || loadFailed) return false;
-    setState(() => saving = true);
-    try {
-      await action();
-      final items = await repository.getAll();
-      if (!mounted) return false;
-      setState(() { transactions = items; category = null; });
-      return true;
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save changes. Please try again.')));
-      return false;
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
+    final ok = await state.commit(action);
+    if (!mounted) return false;
+    if (ok) { setState(() => category = null); }
+    else { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not save changes. Please try again.'))); }
+    return ok;
   }
 
   Future<void> edit([Transaction? old, bool? initialExpense]) async {
@@ -64,20 +40,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final result = await Navigator.push<Transaction>(context, MaterialPageRoute(
       builder: (_) => AddTransactionScreen(old: old, initialExpense: initialExpense)));
     if (!mounted || result == null) return;
-    if (await commit(() => old == null ? repository.add(result) : repository.update(result)) && mounted) {
-      setState(() => month = DateTime(result.date.year, result.date.month));
+    if (await commit(() => old == null ? state.repository.add(result) : state.repository.update(result)) && mounted) {
+      state.selectMonth(result.date);
     }
   }
 
   Future<void> removeTransaction(Transaction t) async {
-    if (!await commit(() => repository.delete(t.id)) || !mounted) return;
+    if (!await commit(() => state.repository.delete(t.id)) || !mounted) return;
     ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(
       content: Text('${t.title} deleted'), action: SnackBarAction(label: 'Undo',
-        onPressed: () async { await commit(() => repository.add(t)); })));
+        onPressed: () async { await commit(() => state.repository.add(t)); })));
   }
 
   void changeMonth(int offset) => setState(() {
-    month = DateTime(month.year, month.month + offset); category = null;
+    state.selectMonth(DateTime(month.year, month.month + offset)); category = null;
   });
 
   Future<void> settings() async {
@@ -92,7 +68,7 @@ TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Te
               FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Clear all'))]));
           if (confirmed == true && pageContext.mounted) {
             ScaffoldMessenger.of(context).clearSnackBars();
-            if (await commit(repository.clear) && pageContext.mounted) Navigator.pop(pageContext);
+            if (await commit(state.repository.clear) && pageContext.mounted) Navigator.pop(pageContext);
           }
         }),
     )));
@@ -173,7 +149,8 @@ TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Te
 
   @override
   Widget build(BuildContext context) {
-    final monthly = transactions.where((t) => t.date.year == month.year && t.date.month == month.month).toList();
+    final provider = context.watch<TransactionProvider>();
+    final monthly = provider.monthly;
     final income = monthly
         .where((t) => !t.isExpense)
         .fold<double>(0, (s, t) => s + t.amount.abs());
@@ -227,6 +204,7 @@ TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Te
           ],
         ),
         actions: [
+          IconButton(tooltip: 'Insights and budget', onPressed: disabled ? null : () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => const InsightsScreen())), icon: const Icon(Icons.pie_chart_outline)),
           IconButton(tooltip: 'Settings', onPressed: disabled ? null : settings, icon: const Icon(Icons.settings_outlined)),
           IconButton(
             tooltip: 'Toggle theme',
@@ -444,6 +422,10 @@ TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Te
                                 ),
                             ],
                             const SizedBox(height: 18),
+                            const BudgetPanel(),
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(onPressed: () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => const InsightsScreen())), icon: const Icon(Icons.pie_chart_outline), label: const Text("Spending insights and CSV export")),
+                            const SizedBox(height: 12),
                             Wrap(
                               spacing: 12,
                               runSpacing: 10,

@@ -1,8 +1,13 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'screens/dashboard_screen.dart';
+import 'package:provider/provider.dart';
+import 'providers/transaction_provider.dart';
 
-void main() => runApp(const WalletWaveApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(ChangeNotifierProvider(create: (_) => TransactionProvider()..load(), child: const WalletWaveApp()));
+}
 
 class WalletWaveApp extends StatefulWidget {
   const WalletWaveApp({super.key});
