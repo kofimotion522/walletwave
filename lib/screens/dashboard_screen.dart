@@ -1,9 +1,6 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../data/sample_transactions.dart';
+import '../data/transaction_repository.dart';
 import '../models/transaction.dart';
 
 import 'package:intl/intl.dart';
@@ -20,82 +17,42 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  List<Transaction> transactions = List.of(sampleTransactions);
+  List<Transaction> transactions = [];
   String? category;
   String query = '';
   bool loading = true;
   bool saving = false;
-  final storage = SharedPreferencesAsync();
-  static const key = 'walletwave_transactions_v1';
+  bool loadFailed = false;
+  DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
+  final repository = TransactionRepository();
+
   @override
-  void initState() {
-    super.initState();
-    load();
-  }
+  void initState() { super.initState(); load(); }
 
   Future<void> load() async {
+    setState(() { loading = true; loadFailed = false; });
     try {
-      final raw = await storage.getString(key);
-      if (!mounted) return;
-      if (raw != null) {
-        final items = (jsonDecode(raw) as List)
-            .map(
-              (e) => Transaction(
-                title: e['title'] as String,
-                amount: (e['amount'] as num).toDouble(),
-                category: e['category'] as String,
-                date: DateTime.parse(e['date'] as String),
-                isExpense: e['isExpense'] as bool,
-              ),
-            )
-            .toList();
-        setState(() => transactions = items);
-      }
+      final items = await repository.getAll();
+      if (mounted) setState(() => transactions = items);
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not load saved transactions.')),
-        );
-      }
+      if (mounted) setState(() => loadFailed = true);
     } finally {
       if (mounted) setState(() => loading = false);
     }
   }
 
-  Future<bool> commit(List<Transaction> next) async {
-    if (saving) return false;
+  Future<bool> commit(Future<void> Function() action) async {
+    if (saving || loading || loadFailed) return false;
     setState(() => saving = true);
     try {
-      await storage.setString(
-        key,
-        jsonEncode(
-          next
-              .map(
-                (t) => {
-                  'title': t.title,
-                  'amount': t.amount,
-                  'category': t.category,
-                  'date': t.date.toIso8601String(),
-                  'isExpense': t.isExpense,
-                },
-              )
-              .toList(),
-        ),
-      );
+      await action();
+      final items = await repository.getAll();
       if (!mounted) return false;
-      setState(() {
-        transactions = next;
-        if (!next.any((t) => t.category == category)) category = null;
-      });
+      setState(() { transactions = items; category = null; });
       return true;
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not save changes. Please try again.'),
-          ),
-        );
-      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save changes. Please try again.')));
       return false;
     } finally {
       if (mounted) setState(() => saving = false);
@@ -103,48 +60,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> edit([Transaction? old, bool? initialExpense]) async {
-    if (saving) return;
-    final result = await Navigator.push<Transaction>(
-      context,
-      MaterialPageRoute(
-        builder: (_) =>
-            AddTransactionScreen(old: old, initialExpense: initialExpense),
-      ),
-    );
+    if (saving || loading || loadFailed) return;
+    final result = await Navigator.push<Transaction>(context, MaterialPageRoute(
+      builder: (_) => AddTransactionScreen(old: old, initialExpense: initialExpense)));
     if (!mounted || result == null) return;
-    final next = List<Transaction>.of(transactions);
-    if (old == null) {
-      next.insert(0, result);
-    } else {
-      final i = next.indexOf(old);
-      if (i < 0) return;
-      next[i] = result;
+    if (await commit(() => old == null ? repository.add(result) : repository.update(result)) && mounted) {
+      setState(() => month = DateTime(result.date.year, result.date.month));
     }
-    await commit(next);
   }
 
   Future<void> removeTransaction(Transaction t) async {
-    if (saving) return;
-    final index = transactions.indexOf(t);
-    if (index < 0) return;
-    final next = List<Transaction>.of(transactions)..removeAt(index);
-    if (!await commit(next) || !mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('${t.title} deleted'),
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () async {
-              if (saving || transactions.contains(t)) return;
-              final restored = List<Transaction>.of(transactions);
-              restored.insert(index.clamp(0, restored.length).toInt(), t);
-              await commit(restored);
-            },
-          ),
-        ),
-      );
+    if (!await commit(() => repository.delete(t.id)) || !mounted) return;
+    ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(
+      content: Text('${t.title} deleted'), action: SnackBarAction(label: 'Undo',
+        onPressed: () async { await commit(() => repository.add(t)); })));
+  }
+
+  void changeMonth(int offset) => setState(() {
+    month = DateTime(month.year, month.month + offset); category = null;
+  });
+
+  Future<void> settings() async {
+    await Navigator.push<void>(context, MaterialPageRoute(builder: (pageContext) => Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListTile(leading: const Icon(Icons.delete_forever), title: const Text('Clear all transactions'),
+        subtitle: const Text('Permanently remove saved financial records'), onTap: () async {
+          final confirmed = await showDialog<bool>(context: pageContext, builder: (dialogContext) => AlertDialog(
+            title: const Text('Clear all data?'), content: const Text('This cannot be undone.'),
+            actions: [
+TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Clear all'))]));
+          if (confirmed == true && pageContext.mounted) {
+            ScaffoldMessenger.of(context).clearSnackBars();
+            if (await commit(repository.clear) && pageContext.mounted) Navigator.pop(pageContext);
+          }
+        }),
+    )));
   }
 
   String money(double n) => NumberFormat.currency(
@@ -222,14 +173,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final income = transactions
+    final monthly = transactions.where((t) => t.date.year == month.year && t.date.month == month.month).toList();
+    final income = monthly
         .where((t) => !t.isExpense)
         .fold<double>(0, (s, t) => s + t.amount.abs());
-    final expenses = transactions
+    final expenses = monthly
         .where((t) => t.isExpense)
         .fold<double>(0, (s, t) => s + t.amount.abs());
     final visible =
-        transactions
+        monthly
             .where(
               (t) =>
                   (category == null || t.category == category) &&
@@ -240,7 +192,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             .toList()
           ..sort((a, b) => b.date.compareTo(a.date));
     final spending = <String, double>{};
-    for (final t in transactions.where((t) => t.isExpense)) {
+    for (final t in monthly.where((t) => t.isExpense)) {
       spending.update(
         t.category,
         (v) => v + t.amount.abs(),
@@ -254,7 +206,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ? Colors.tealAccent
         : const Color(0xFF087F65);
     final red = scheme.error;
-    final disabled = loading || saving;
+    final disabled = loading || saving || loadFailed;
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -275,6 +227,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         ),
         actions: [
+          IconButton(tooltip: 'Settings', onPressed: disabled ? null : settings, icon: const Icon(Icons.settings_outlined)),
           IconButton(
             tooltip: 'Toggle theme',
             onPressed: widget.onToggleTheme,
@@ -295,7 +248,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       body: SafeArea(
         child: loading
             ? const Center(child: CircularProgressIndicator())
-            : LayoutBuilder(
+            : loadFailed ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [const Text('Could not load saved transactions.'), TextButton(onPressed: load, child: const Text('Retry'))])) : LayoutBuilder(
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= 900;
                   final cards = [
@@ -323,7 +276,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            const Text('All recorded transactions'),
+                            const Text('Selected month transactions'),
                             bar(
                               'Income',
                               income,
@@ -392,21 +345,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         const SizedBox(height: 12),
                         CategoryChips(
-                          transactions: transactions,
+                          transactions: monthly,
                           selected: category,
                           onSelected: (v) => setState(() => category = v),
                         ),
                         const SizedBox(height: 16),
                         if (visible.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(24),
+                          Padding(
+                            padding: const EdgeInsets.all(24),
                             child: Center(
-                              child: Text('No transactions found.'),
+                              child: Text(monthly.isEmpty ? 'No transactions this month.' : 'No matching transactions.'),
                             ),
                           ),
                         for (final t in visible)
                           Dismissible(
-                            key: ObjectKey(t),
+                            key: ValueKey(t.id),
                             direction: saving
                                 ? DismissDirection.none
                                 : DismissDirection.endToStart,
@@ -468,6 +421,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               'Manage your money, one transaction at a time.',
                             ),
                             const SizedBox(height: 22),
+                            Row(children: [
+                              IconButton(tooltip: 'Previous month', onPressed: () => changeMonth(-1), icon: const Icon(Icons.chevron_left)),
+                              Expanded(child: Text(DateFormat('MMMM yyyy').format(month), textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                              IconButton(tooltip: 'Next month', onPressed: () => changeMonth(1), icon: const Icon(Icons.chevron_right)),
+                            ]),
+                            const SizedBox(height: 12),
                             if (wide)
                               Row(
                                 children: [

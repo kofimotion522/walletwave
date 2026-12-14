@@ -57,6 +57,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     Navigator.pop(
       context,
       Transaction(
+        id: widget.old?.id,
         title: title.text.trim(),
         amount: double.parse(amount.text.trim()),
         category: category,

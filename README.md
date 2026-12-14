@@ -117,3 +117,9 @@ During Week 2 of my SkillMe Flutter App Development Internship, I upgraded Walle
 A screen recording demonstrating the Week 2 features is included in the project.
 
 Developed as part of my SkillMe App Development Internship.
+
+## Week 3 – Local Database & Monthly View
+
+Hive stores transaction records locally. Existing Week 2 saved records are migrated once from SharedPreferences. New installations start empty. Each transaction has a stable ID; the repository provides getAll, add, update, delete and clear. The dashboard filters by month and year, and includes loading, retry, empty and save-error states. Settings offers confirmed deletion of all records.
+
+Week 3 verification pending: run `flutter pub get`, `flutter analyze`, `flutter test`, and fully stop/restart the app using the same browser origin to verify persistence. Test add/edit/delete, Undo, month boundaries, empty months and clear-data confirmation. Earlier test results above apply only to earlier versions.
